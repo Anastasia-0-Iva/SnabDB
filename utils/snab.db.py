@@ -1,10 +1,11 @@
 import os
-os.add_dll_directory(r"C:\Program Files\PostgreSQL\17\bin")
-from PyQt5.QtWidgets import QApplication, QMainWindow, QTableWidget, QTableWidgetItem, QPushButton, QVBoxLayout, QWidget, QComboBox, QHBoxLayout, QMenu, QUndoStack, QMessageBox, QFileDialog, QShortcut, QPlainTextEdit, QStyledItemDelegate
+from PyQt5.QtWidgets import QApplication, QHeaderView, QMainWindow, QTableWidget, QTableWidgetItem, QPushButton, QVBoxLayout, QWidget, QComboBox, QHBoxLayout, QMenu, QUndoStack, QMessageBox, QFileDialog, QShortcut, QPlainTextEdit, QStyledItemDelegate
 from PyQt5.QtGui import QDesktopServices, QKeySequence
-from PyQt5.QtCore import QUrl, Qt, QPoint
+from PyQt5.QtCore import QUrl, Qt, QPoint, QEvent, QObject, QByteArray
 from PyQt5.QtSql import QSqlDatabase, QSqlQuery
 from datetime import datetime
+import tempfile
+import base64
 
 
 class Database(QMainWindow):
@@ -14,7 +15,7 @@ class Database(QMainWindow):
         super().__init__()
 
         self.table = QTableWidget()  # Создание таблицы
-        self.table.setColumnCount(11)  # Кол-во колонок
+        self.table.setColumnCount(12)  # Кол-во колонок
         self.table.setHorizontalHeaderLabels(['Дата', 'Срочность', 'Товар', 'Количество', 'Участок', 'Ответственный', 'Статус', 'Срок поставки', 'Документы','Комментарии', 'путь к файлу'])  # Названия колонок
 
         # Ширина столбцов
@@ -29,6 +30,10 @@ class Database(QMainWindow):
         self.table.setColumnWidth(8, 260)
         self.table.setColumnWidth(9, 385)
         self.table.setColumnWidth(10, 10)
+
+        # Высота строк (автоматическое подстраивнание)
+        self.table.setWordWrap(True) # Перенос текста в ячейках
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents) # Автоматическая высота строк
 
         self.load_data() # Загрузка последних изменений в бд при открытии
 
@@ -59,7 +64,7 @@ class Database(QMainWindow):
         self.new_row = 0  # Позиция новой строки
         self.table.insertRow(self.new_row)  # Новая строка
 
-        self.today = QTableWidgetItem(str(datetime.now().strftime('%d.%m.%y %H:%M')))  # Формат даты
+        self.today = QTableWidgetItem(str(datetime.now().strftime('%d.%m.%y')))  # Формат даты
         self.table.setItem(self.new_row, 0, self.today)  # Подгрузка даты в первую колонку
 
         self.variants_urgency()  # Всплывающие варианты для колонки 'Срочность'
@@ -76,12 +81,14 @@ class Database(QMainWindow):
         '''Всплывающие варианты для колонки "Срочность"'''
         self.box_urgency = QComboBox()  # Выпадающий список
         self.box_urgency.addItems(['Текущая', 'Срочно'])  # Варианты для выпадающего списка
+        self.install_wheel_filter(self.box_urgency) # Функция, ограничивающая прокрутку колесом мышки
         self.table.setCellWidget(self.new_row, 1, self.box_urgency)  # Подгрузка списка в колонку 'Срочность'
 
     def variants_region(self):
         '''Всплывающие варианты для колонки "Участок"'''
         self.box_region = QComboBox()  # Выпадающий список
         self.box_region.addItems(['IT', 'Бобинорезка', 'Воздух', 'Гофра', 'Грузовые', 'Кадры', 'Качество В1', 'Качество Д3', 'Литьё В1', 'Литьё Д3', 'Маркетинг', 'Офис', 'Охрана труда', 'Ремонт В1', 'Ремонт Д3', 'Салон', 'Склад В1', 'Склад Д3', 'Упаковка В1', 'Упаковка Д3'])  # Варианты для выпадающего списка
+        self.install_wheel_filter(self.box_region)  # Функция, ограничивающая прокрутку колесом мышки
         self.table.setCellWidget(self.new_row, 4, self.box_region)  # Подгрузка списка в колонку 'Участок'
 
         def update_region():
@@ -94,6 +101,7 @@ class Database(QMainWindow):
         '''Всплывающие варианты для колонки "Ответственный"'''
         self.box_responsible = QComboBox()  # Выпадающий список
         self.box_responsible.addItems(['Андреев А', 'Астанин А', 'Будылёва Т', 'Боярогло Е', 'Васильев С', 'Ершова В', 'Заречнев С', 'Зеленская А', 'Иванова А', 'Козьяков М', 'Кудуков А', 'Максимов А', 'Мохов С.В', 'Муштатова Э', 'Петухов А', 'Сим К', 'Туровцев И', 'Фомин А.В', 'Чернобривченко Т'])  # Варианты для выпадающего списка
+        self.install_wheel_filter(self.box_responsible)  # Функция, ограничивающая прокрутку колесом мышки
         self.table.setCellWidget(self.new_row, 5, self.box_responsible)  # Подгрузка списка в колонку 'Участок'
 
         def update_responsible():
@@ -107,6 +115,7 @@ class Database(QMainWindow):
         self.box_stage = QComboBox()  # Выпадающий список
         self.box_stage.addItems(
             ['Не просмотрено', 'В работе', 'Заказано', 'Доставлено', 'Отклонено'])  # Варианты для выпадающего списка
+        self.install_wheel_filter(self.box_stage)  # Функция, ограничивающая прокрутку колесом мышки
         self.table.setCellWidget(self.new_row, 6, self.box_stage)  # Подгрузка списка в колонку 'Статус'
 
         self.default_item = QTableWidgetItem('Не просмотрено')  # Создание значения 'Не просмотрено'
@@ -119,6 +128,18 @@ class Database(QMainWindow):
             self.update_filters() # Обновление фильтров
 
         self.box_stage.currentIndexChanged.connect(update_item)  # Изменение значения в ячейке = обновление ячейки и выбор цвета
+
+    def install_wheel_filter(self, combo):
+        '''Колесо мышки работает на ячейках с выпадающим списком только при открытом окне со списком'''
+        def event_filter(obj, event):
+            if event.type() == QEvent.Wheel and not combo.view().isVisible():
+                event.ignore()
+                return True  # Перехватываем прокрутку по списку если он закрыт
+            return False
+
+        filt = QObject(combo)  # Держатель фильтра
+        filt.eventFilter = event_filter
+        combo.installEventFilter(filt)
 
     def remove_data(self):
         '''Удаление выбранной строки'''
@@ -232,6 +253,10 @@ class Database(QMainWindow):
                     widget.setStyleSheet("background-color: red;")  # Красный
                 elif text == 'Доставлено':
                     widget.setStyleSheet("background-color: green;")  # Зелёный
+                elif text == 'В работе':
+                    widget.setStyleSheet("background-color: yellow;") # Жёлтый
+                elif text == 'Отклонено':
+                    widget.setStyleSheet("background-color: red;") # Красный
                 else:
                     widget.setStyleSheet("")  # Прозрачный
 
@@ -368,15 +393,16 @@ class Database(QMainWindow):
 
         db.transaction() # Режим транзакции (защита от повреждений при сохранении)
         try:
-            clear = QSqlQuery() # Для отправки SQL-запросов
+            clear = QSqlQuery(db) # Для отправки SQL-запросов
             clear.exec_("DELETE FROM tasks;") # Удаление старых данных из таблицы
-            query = QSqlQuery()
+            query = QSqlQuery(db)
 
-            query.prepare("""
+            if not query.prepare("""
                 INSERT INTO tasks (date, urgency, product, count, region, responsible,
-                                   stage, delivery, document, comment, file_path)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """) # Защита от текстов-команд
+                                   stage, delivery, document, comment, file_path, file_data)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, decode(?, 'base64'))
+            """): # Защита от текстов-команд
+                raise Exception("prepare: " + query.lastError().text())
 
             for row in range(self.table.rowCount()): # Пройтись по всей таблице
                 date = self._get_text(row, 0) # Собрать данные по всем строкам...
@@ -391,6 +417,12 @@ class Database(QMainWindow):
                 comment = self._get_text(row, 9)
                 file_path = self._get_text(row, 10)
 
+                # Читаем содержимое файла с диска
+                file_data = b''
+                if file_path and os.path.isfile(file_path):
+                    with open(file_path, 'rb') as f:
+                        file_data = f.read()
+
                 query.bindValue(0, date) #...передать собранные данные в базу
                 query.bindValue(1, urgency)
                 query.bindValue(2, product)
@@ -402,6 +434,7 @@ class Database(QMainWindow):
                 query.bindValue(8, document)
                 query.bindValue(9, comment)
                 query.bindValue(10, file_path)
+                query.bindValue(11, base64.b64encode(file_data).decode('ascii'))
 
                 if not query.exec_():
                     raise Exception(query.lastError().text()) # Перехват ошибок
@@ -410,7 +443,7 @@ class Database(QMainWindow):
             print("Данные сохранены.")
         except Exception as e:
             db.rollback() # Отмена изменений
-            QMessageBox.critical(self, "Ошибка сохранения:", e) # Перехват ошибок
+            QMessageBox.critical(self, "Ошибка сохранения:", str(e)) # Перехват ошибок
         #finally:
             #db.close() # Закрытие соединения с бд
             #QSqlDatabase.removeDatabase("QPSQL") # Удаления объекта подключения
@@ -428,19 +461,33 @@ class Database(QMainWindow):
             print("Ошибка подключения при загрузке:", db.lastError().text())
             return
 
-        query = QSqlQuery("SELECT id, date, urgency, product, count, region, responsible, stage, delivery, document, comment, file_path FROM tasks ORDER BY id") # Запрос на загрузку данных из БД в таблицу при её открытии
+        query = QSqlQuery("SELECT id, date, urgency, product, count, region, responsible, stage, delivery, document, comment, file_path, file_data FROM tasks ORDER BY id") # Запрос на загрузку данных из БД в таблицу при её открытии
 
         while query.next(): # Пройтись по всем записям, которые вернул SQL
             row = self.table.rowCount() # Кол-во строк
             self.table.insertRow(row) #Вставить новую строку
 
             # Заполнить новую строку текстом
-            self.table.setItem(row, 0, QTableWidgetItem(query.value(1)))  # дата
+            date_val = query.value(1)  # дата
+            if hasattr(date_val, 'toString'):
+                date_str = date_val.toString('dd.MM.yy')
+            else:
+                date_str = str(date_val)
+            self.table.setItem(row, 0, QTableWidgetItem(date_str))
             self.table.setItem(row, 2, QTableWidgetItem(query.value(3)))  # товар
             self.table.setItem(row, 3, QTableWidgetItem(query.value(4)))  # кол-во
             self.table.setItem(row, 7, QTableWidgetItem(query.value(8)))  # срок поставки
             self.table.setItem(row, 9, QTableWidgetItem(query.value(10)))  # комментарии
-            self.table.setItem(row, 10, QTableWidgetItem(query.value(11)))  # путь к файлу
+            # Выгружаем PDF из базы во временную папку ЭТОГО компьютера
+            file_bytes = query.value(12)
+            if file_bytes:
+                data = file_bytes.data() if isinstance(file_bytes, QByteArray) else bytes(file_bytes)
+                doc_name = query.value(9) or "document.pdf"
+                # Имя делаем уникальным по id строки, чтобы файлы не перезаписывали друг друга
+                temp_path = os.path.join(tempfile.gettempdir(), f"task_{query.value(0)}_{doc_name}")
+                with open(temp_path, 'wb') as f:
+                    f.write(data)
+                self.table.setItem(row, 10, QTableWidgetItem(temp_path))
 
             # Заполнить новую строку виджетами
             # Срочность
@@ -495,6 +542,7 @@ class Database(QMainWindow):
         combo = QComboBox() # Выпадающий список
         combo.addItems(items) # Заполнить список
         combo.setCurrentText(current_text) # Установить последнее значение в момент сохранения
+        self.install_wheel_filter(combo) # Функция, ограничивающая прокрутку колесом мышки
         self.table.setCellWidget(row, col, combo) # Разместить виджет
         if col == 6:
             combo.currentIndexChanged.connect(self.colour) # Обновление цвета для колонки "Статус"
